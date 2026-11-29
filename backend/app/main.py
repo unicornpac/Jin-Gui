@@ -337,3 +337,10 @@ async def showcase_page():
     if showcase_path.exists():
         return FileResponse(showcase_path)
     return {"message": "Showcase 页面不存在", "hint": "请检查 static/showcase.html"}
+
+
+# 目录级兜底：上面的显式路由优先匹配，其余 /static/* 一律按文件返回。
+# 拆分前端资源（train.css / train.js 等）后不必再逐个加路由。
+from fastapi.staticfiles import StaticFiles as _StaticFiles
+
+app.mount("/static", _StaticFiles(directory=str(STATIC_DIR)), name="static-files")

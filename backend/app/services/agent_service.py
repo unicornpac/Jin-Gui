@@ -817,6 +817,10 @@ class TrainingAgent:
         vague_names = [w for w in VAGUE_DISEASE_WORDS if w in disease_text]
         # 平脉看的是「有没有真的做切诊」，而不是有没有提到「脉」字
         pulse_done = "pulse" in set(session.examinations_done or [])
+        # 该病案的方名：用于定治判定（要点里未必写了方名）
+        _pick = ((getattr(_case, "prescription", "") or "") + " "
+                 + re.sub(r"^【[^】]*】", "", getattr(_case, "title", "") or ""))
+        formula_names = set(re.findall(r"[\u4e00-\u9fa5]{2,10}(?:汤|散|丸)", _pick))
         patho_hit = any(k in all_text for k in PATHOGENESIS_KEYWORDS)
         diff_hit = any(k in all_text for k in DIFFERENTIAL_KEYWORDS)
         method_hit = any(k in all_text for k in TREATMENT_METHOD_KEYWORDS)
@@ -884,10 +888,17 @@ class TrainingAgent:
             treat_points = stage_points(_case, "定治", level)
             if not treat_points:
                 progress["定治"] = bool(method_hit and formula_hit)   # 无要点时用旧规则
-            elif hits_points(treat_points, all_text) > 0:
-                progress["定治"] = True
-            elif attempts_stage("定治", latest_text):
-                progress["stage_wrong"] = "定治"
+            else:
+                # 要点里常常只有治法、没写方名（生成时只拆到治法一层）。
+                # 学生直接报出正确方名，同样算给出了治疗方案。
+                # 「与小青龙汤证鉴别」里的方名不能算开方——先剔掉鉴别子句
+                treat_text = re.sub(r"与[^，。；]{0,12}(?:鉴别|区别|相鉴)", " ", all_text)
+                hit_by_point = hits_points(treat_points, treat_text) > 0
+                hit_by_formula = bool(formula_names and any(n in treat_text for n in formula_names))
+                if hit_by_point or hit_by_formula:
+                    progress["定治"] = True
+                elif attempts_stage("定治", latest_text):
+                    progress["stage_wrong"] = "定治"
 
         merged = self._merge_ai_progress(progress, ai_progress, treatment_assessment)
         # AI 只补布尔判断，阶段名一律按规则重算——否则模型会在定治未完成时
